@@ -1,0 +1,34 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "edgetrack"
+version = "0.1.0"
+description = "Find, follow and measure moving step edges in greyscale (AFM) movies"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "numpy",
+    "scipy",
+    "scikit-image",
+    "pandas",
+    "opencv-python-headless",
+    "tifffile",
+]
+
+[project.optional-dependencies]
+test = ["pytest"]
+
+[project.scripts]
+edgetrack = "edgetrack.cli:main"
+
+[tool.setuptools]
+packages = ["edgetrack"]
+
+[tool.setuptools.package-data]
+edgetrack = ["viewer/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+filterwarnings = ["ignore::DeprecationWarning"]

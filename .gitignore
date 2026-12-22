@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+*_edgetrack/
+*.mp4
+*.avi
+*.tif
+*.tiff

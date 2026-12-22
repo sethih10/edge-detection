@@ -1,0 +1,398 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AFM edge tracker</title>
+<meta name="claude:search" content="Interactive viewer for step edges tracked in an atomic force microscopy movie. Play the movie, click any edge and read its speed, direction, length and history, with charts of speed over time and along the edge. Dark microscope-style image stage beside a measurement panel. Also called an edge tracker, step-flow viewer or front-velocity tool.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Sans+Condensed:wght@500;600&display=swap" rel="stylesheet">
+<style>/*__STYLE__*/</style>
+</head>
+<body>
+<div class="app" id="app">
+
+  <header class="topbar">
+    <div class="brand">
+      <svg class="brand-mark" viewBox="0 0 28 28" aria-hidden="true">
+        <path d="M2 21h7c2.2 0 2.8-2 3.6-5.6C13.5 11 14.4 8 17.5 8H26" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>
+        <path d="M15 21h7m0 0-2.6-2.6M22 21l-2.6 2.6" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+      <span class="brand-name">EdgeTrack</span>
+      <span class="movie-name" id="movie-name" title=""></span>
+    </div>
+
+    <div class="tools">
+      <div class="seg" id="color-mode" role="radiogroup" aria-labelledby="color-mode-label">
+        <span class="seg-label" id="color-mode-label">Colour edges by</span>
+        <label><input type="radio" name="color-mode" id="color-speed" value="speed" checked><span>Speed</span></label>
+        <label><input type="radio" name="color-mode" id="color-identity" value="identity"><span>Each edge</span></label>
+        <label><input type="radio" name="color-mode" id="color-plain" value="plain"><span>One colour</span></label>
+      </div>
+
+      <details class="pop" id="pop-display">
+        <summary>Display</summary>
+        <div class="pop-body">
+          <label class="check"><input type="checkbox" id="show-arrows" checked><span>Motion arrows on the selected edge</span></label>
+          <label class="check"><input type="checkbox" id="show-trail" checked><span>Trail of its earlier positions</span></label>
+          <label class="check"><input type="checkbox" id="show-labels"><span>Edge numbers</span></label>
+          <label class="check"><input type="checkbox" id="show-dim" checked><span>Fade the other edges when one is selected</span></label>
+          <div class="field">
+            <label for="image-look">Image</label>
+            <select id="image-look">
+              <option value="grey">Greyscale</option>
+              <option value="gold">Gold (AFM height)</option>
+              <option value="off">Hidden</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="line-weight">Line weight</label>
+            <input type="range" id="line-weight" min="1" max="4" step="0.5" value="2">
+          </div>
+          <div class="field">
+            <label for="color-range">Full red / blue at ±</label>
+            <span class="with-unit"><input type="number" id="color-range" min="0" step="any" inputmode="decimal"><span class="unit" id="color-range-unit">px/frame</span></span>
+          </div>
+          <button type="button" class="link" id="color-range-auto">Use the automatic range</button>
+        </div>
+      </details>
+
+      <details class="pop" id="pop-units">
+        <summary id="units-summary">Units: pixels, frames</summary>
+        <div class="pop-body">
+          <p class="hint">Speeds are in pixels per frame until you fill these in. Nothing is re-analysed; the numbers are only converted. Your entry is remembered for this movie in this browser.</p>
+          <div class="field">
+            <label for="unit-pixel">One pixel is</label>
+            <span class="with-unit"><input type="number" id="unit-pixel" min="0" step="any" inputmode="decimal" placeholder="e.g. 0.5">
+              <select id="unit-length" aria-label="Length unit">
+                <option value="nm">nm</option><option value="µm">µm</option><option value="Å">Å</option><option value="pm">pm</option><option value="mm">mm</option>
+              </select></span>
+          </div>
+          <div class="field">
+            <label for="unit-frame">One frame takes</label>
+            <span class="with-unit"><input type="number" id="unit-frame" min="0" step="any" inputmode="decimal" placeholder="e.g. 0.1">
+              <select id="unit-time" aria-label="Time unit">
+                <option value="s">s</option><option value="ms">ms</option><option value="min">min</option><option value="h">h</option>
+              </select></span>
+          </div>
+          <button type="button" class="link" id="unit-reset">Back to pixels and frames</button>
+        </div>
+      </details>
+
+      <button type="button" class="btn ghost" id="btn-open" hidden>Open movie</button>
+      <button type="button" class="btn ghost" id="btn-help" aria-haspopup="dialog">How to read this</button>
+    </div>
+  </header>
+
+  <main class="workspace">
+    <div class="stage" id="stage">
+      <canvas id="view" role="img" aria-label="Movie frame with tracked edges drawn on top"></canvas>
+
+      <div class="hud hud-tl" id="hud-frame">
+        <span class="hud-big" id="hud-frame-no">Frame 0</span>
+        <span class="hud-small" id="hud-time"></span>
+      </div>
+
+      <div class="hud hud-tr zoom">
+        <button type="button" id="zoom-in" title="Zoom in" aria-label="Zoom in">+</button>
+        <button type="button" id="zoom-out" title="Zoom out" aria-label="Zoom out">&minus;</button>
+        <button type="button" id="zoom-fit" title="Fit the whole image" aria-label="Fit the whole image">Fit</button>
+      </div>
+
+      <div class="hud hud-bl scalebar" id="scalebar">
+        <div class="scalebar-rule" id="scalebar-rule"></div>
+        <span id="scalebar-label">50 px</span>
+      </div>
+
+      <div class="hud hud-br legend" id="legend-speed">
+        <div class="legend-title" id="legend-title">Speed, px/frame</div>
+        <div class="legend-ramp" id="legend-ramp"></div>
+        <div class="legend-ticks"><span id="legend-min">−1</span><span>0</span><span id="legend-max">+1</span></div>
+        <div class="legend-words"><span>bright side retreats</span><span>advances</span></div>
+        <div class="legend-words"><span><i class="legend-grey"></i>grey: could not be measured</span></div>
+      </div>
+
+      <div class="tip" id="stage-tip" hidden></div>
+
+      <div class="veil" id="veil" hidden>
+        <div class="veil-card" id="veil-card">
+          <div class="veil-title" id="veil-title">Working</div>
+          <div class="bar"><div class="bar-fill" id="veil-bar"></div></div>
+          <div class="veil-note" id="veil-note" role="alert"></div>
+          <div class="row"><button type="button" class="btn primary" id="veil-ok" hidden>OK</button></div>
+        </div>
+      </div>
+
+      <div class="veil" id="welcome" hidden>
+        <div class="veil-card wide">
+          <div class="veil-title">Open a movie to begin</div>
+          <p class="veil-note">TIFF stack, video file, NumPy array or a folder of images. Edges are found and followed automatically.</p>
+          <div class="row">
+            <button type="button" class="btn primary" id="welcome-open">Open movie</button>
+            <button type="button" class="btn" id="welcome-demo">Try the built-in demo</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="transport">
+      <button type="button" class="btn icon" id="btn-prev" title="Previous frame (left arrow)" aria-label="Previous frame">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10.5 3 5.5 8l5 5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </button>
+      <button type="button" class="btn icon play" id="btn-play" title="Play or pause (space)" aria-label="Play">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path id="play-glyph" d="M4.5 2.8v10.4L13 8z" fill="currentColor"/></svg>
+      </button>
+      <button type="button" class="btn icon" id="btn-next" title="Next frame (right arrow)" aria-label="Next frame">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m5.5 3 5 5-5 5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </button>
+      <div class="timeline">
+        <input type="range" id="frame-slider" min="0" max="0" step="1" value="0" aria-label="Frame">
+        <div class="lifespan" title="The gold bar marks the frames in which the selected edge is visible"><div class="lifespan-bar" id="lifespan-bar"></div></div>
+      </div>
+      <div class="field inline">
+        <label for="play-speed">Playback</label>
+        <select id="play-speed">
+          <option value="4">4 fps</option><option value="8">8 fps</option><option value="15" selected>15 fps</option><option value="30">30 fps</option>
+        </select>
+      </div>
+    </div>
+  </main>
+
+  <aside class="inspector" aria-label="Measurements">
+    <div class="tabs" role="tablist">
+      <button type="button" role="tab" id="tab-edge" aria-controls="panel-edge" aria-selected="true">Selected edge</button>
+      <button type="button" role="tab" id="tab-all" aria-controls="panel-all" aria-selected="false">All edges <span class="count" id="edge-count"></span></button>
+      <button type="button" role="tab" id="tab-run" aria-controls="panel-run" aria-selected="false">Analysis</button>
+    </div>
+
+    <section class="panel" id="panel-edge" role="tabpanel" aria-labelledby="tab-edge">
+      <p class="quality" id="quality-note" role="status" hidden></p>
+      <div id="edge-empty" class="empty">
+        <h2 id="empty-title">Click an edge in the image</h2>
+        <p id="empty-text">Every coloured line is one tracked edge. Click it to see how fast it moves, in which direction, and how that changes over the movie.</p>
+        <div class="tiles" id="overview-tiles"></div>
+      </div>
+
+      <div id="edge-detail" hidden>
+        <div class="edge-head">
+          <div>
+            <div class="eyebrow" id="edge-kind">step edge</div>
+            <h2 id="edge-title">Edge 1</h2>
+          </div>
+          <button type="button" class="btn ghost small" id="edge-clear" title="Clear the selection (Esc)">Clear</button>
+        </div>
+        <ul class="story" id="edge-story"></ul>
+        <div class="absent" id="edge-absent" hidden>
+          <span id="edge-absent-text"></span>
+          <button type="button" class="link" id="edge-absent-go">Go to it</button>
+        </div>
+        <div class="tiles" id="edge-tiles"></div>
+        <p class="life" id="edge-life"></p>
+
+        <div class="card">
+          <div class="card-head">
+            <h3 id="chart-speed-title">Speed over time</h3>
+            <div class="card-tools">
+              <div class="seg tiny" id="smooth" role="radiogroup" aria-labelledby="smooth-label">
+                <span class="seg-label" id="smooth-label">Average over</span>
+                <label><input type="radio" name="smooth" id="smooth-1" value="1" checked><span>1</span></label>
+                <label><input type="radio" name="smooth" id="smooth-3" value="3"><span>3</span></label>
+                <label><input type="radio" name="smooth" id="smooth-5" value="5"><span>5</span></label>
+                <label><input type="radio" name="smooth" id="smooth-9" value="9"><span>9</span></label>
+                <span class="seg-after">frames</span>
+              </div>
+              <button type="button" class="link" id="speed-table-toggle" aria-pressed="false">Table</button>
+            </div>
+          </div>
+          <div class="legend-row" id="speed-legend"></div>
+          <div class="chart" id="chart-speed-box"><canvas id="chart-speed" role="img" aria-label="Speed of the selected edge over time"></canvas><div class="tip" id="chart-speed-tip" hidden></div></div>
+          <div class="table-wrap" id="speed-table" hidden></div>
+          <p class="hint" id="probe-hint">Click a point on the selected edge to pin a probe that travels with that point, and chart the speed there as well.</p>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h3 id="chart-profile-title">Speed along the edge, this frame</h3>
+          </div>
+          <div class="chart short" id="chart-profile-box"><canvas id="chart-profile" role="img" aria-label="Speed at each position along the selected edge in this frame"></canvas><div class="tip" id="chart-profile-tip" hidden></div></div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h3 id="chart-size-title">Length over time</h3>
+          </div>
+          <div class="chart short" id="chart-size-box"><canvas id="chart-size" role="img" aria-label="Size of the selected edge over time"></canvas><div class="tip" id="chart-size-tip" hidden></div></div>
+        </div>
+
+        <div class="row export">
+          <button type="button" class="btn" id="edge-csv">Download this edge as CSV</button>
+          <button type="button" class="btn ghost" id="edge-copy">Copy</button>
+          <span class="note" id="export-note" role="status"></span>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel" id="panel-all" role="tabpanel" aria-labelledby="tab-all" hidden>
+      <div class="list-head">
+        <div class="field inline">
+          <label for="sort-edges">Sort by</label>
+          <select id="sort-edges">
+            <option value="id">Number</option>
+            <option value="speed">Fastest first</option>
+            <option value="life">Longest lived</option>
+            <option value="length">Longest</option>
+          </select>
+        </div>
+        <div class="row">
+          <button type="button" class="btn small" id="all-csv">Download summary CSV</button>
+          <button type="button" class="btn ghost small" id="all-copy">Copy</button>
+        </div>
+      </div>
+      <span class="note" id="all-note" role="status"></span>
+      <div class="list-cols" aria-hidden="true"><span>Edge</span><span>When it is visible</span><span id="list-speed-unit">Mean speed</span></div>
+      <div class="edge-list" id="edge-list"></div>
+    </section>
+
+    <section class="panel" id="panel-run" role="tabpanel" aria-labelledby="tab-run" hidden>
+      <p class="hint" id="run-intro"></p>
+      <form id="run-form" autocomplete="off">
+        <h3>Finding edges</h3>
+        <div class="field stack">
+          <label for="set-sensitivity">Sensitivity <output id="out-sensitivity"></output></label>
+          <input type="range" id="set-sensitivity" min="0.4" max="3" step="0.05" value="1">
+          <span class="hint">Higher finds fainter edges but also more noise.</span>
+        </div>
+        <div class="field stack">
+          <label for="set-sigma">Smoothing <output id="out-sigma"></output></label>
+          <input type="range" id="set-sigma" min="0.8" max="4" step="0.1" value="1.5">
+          <label class="check"><input type="checkbox" id="set-sigma-auto" checked><span>Choose it for me from the noise in the movie</span></label>
+          <span class="hint">More smoothing copes with noisier movies, but very close edges blur together.</span>
+        </div>
+        <div class="field stack">
+          <label for="set-min-length">Shortest edge to keep <output id="out-min-length"></output></label>
+          <input type="range" id="set-min-length" min="4" max="80" step="1" value="12">
+        </div>
+        <h3>Following edges</h3>
+        <div class="field stack">
+          <label for="set-max-speed">Fastest motion to look for <output id="out-max-speed"></output></label>
+          <input type="range" id="set-max-speed" min="1" max="30" step="0.5" value="6">
+          <span class="hint">Keep it below half the spacing between neighbouring edges.</span>
+        </div>
+        <div class="field stack">
+          <label for="set-lag">Measure speed between frames <output id="out-lag"></output></label>
+          <input type="range" id="set-lag" min="1" max="10" step="1" value="1">
+          <span class="hint">A wider gap gives steadier numbers for slow edges, and blurs quick changes.</span>
+        </div>
+        <div class="field stack">
+          <label for="set-min-lifetime">Ignore edges seen in fewer than <output id="out-min-lifetime"></output></label>
+          <input type="range" id="set-min-lifetime" min="1" max="20" step="1" value="3">
+        </div>
+        <details class="more">
+          <summary>AFM extras</summary>
+          <div class="field">
+            <label for="set-level">Levelling</label>
+            <select id="set-level">
+              <option value="none">None</option>
+              <option value="plane">Subtract a plane</option>
+              <option value="rows">Align scan lines</option>
+              <option value="auto">Decide automatically</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="set-scan">Slow-scan direction</label>
+            <select id="set-scan">
+              <option value="none">Do not correct</option>
+              <option value="down">Top to bottom</option>
+              <option value="up">Bottom to top</option>
+            </select>
+          </div>
+          <span class="hint">The scan direction corrects the slight skew that line-by-line imaging gives a moving edge.</span>
+        </details>
+        <div class="row run-actions" id="run-actions">
+          <button type="submit" class="btn primary" id="run-go">Run again</button>
+          <button type="button" class="btn ghost" id="run-defaults">Defaults</button>
+          <span class="note" id="run-note" role="status"></span>
+        </div>
+      </form>
+      <div class="card" id="save-card" hidden>
+        <h3>Save the results</h3>
+        <p class="hint">Writes the tables as CSV and this viewer as one HTML file you can open anywhere.</p>
+        <div class="field stack">
+          <label for="save-dir">Folder</label>
+          <input type="text" id="save-dir" spellcheck="false">
+        </div>
+        <div class="row">
+          <button type="button" class="btn" id="save-go">Save</button>
+          <span class="note" id="save-note" role="status"></span>
+        </div>
+      </div>
+      <dl class="facts" id="run-facts"></dl>
+    </section>
+  </aside>
+</div>
+
+<div class="modal" id="help" hidden role="dialog" aria-modal="true" aria-labelledby="help-title">
+  <div class="modal-card">
+    <div class="modal-head"><h2 id="help-title">How to read this</h2><button type="button" class="btn ghost small" id="help-close">Close</button></div>
+    <div class="help-grid">
+      <div>
+        <h3>What is measured</h3>
+        <p>Each coloured line is one edge that the software found and followed from frame to frame. Its <b>speed</b> is how fast the edge moves at right angles to itself. Motion along the edge's own length cannot be seen in any image, so it is not reported.</p>
+        <h3>Sign of the speed</h3>
+        <div class="sign">
+          <div class="sign-fig" aria-hidden="true"><span class="hi">bright</span><span class="lo">dark</span><i class="go fwd"></i></div>
+          <p><b>Positive</b> (red): the bright, higher side advances. For a step this is growth of the upper terrace.</p>
+          <div class="sign-fig" aria-hidden="true"><span class="hi">bright</span><span class="lo">dark</span><i class="go back"></i></div>
+          <p><b>Negative</b> (blue): the bright side retreats.</p>
+        </div>
+      </div>
+      <div>
+        <h3>Working with it</h3>
+        <ul>
+          <li><b>Click an edge</b> to select it. Its numbers and charts appear on the right.</li>
+          <li><b>Click a point on the selected edge</b> to pin a probe. It travels with that point of the edge, and its speed is charted next to the mean.</li>
+          <li><b>Drag</b> the image to move it, <b>scroll</b> to zoom, and press <b>Fit</b> to see all of it again.</li>
+          <li><b>Space</b> plays and pauses. <b>Left / right</b> step one frame, with Shift ten.</li>
+          <li><b>Esc</b> removes the probe, then the selection.</li>
+          <li>Click anywhere in a chart to jump to that frame.</li>
+          <li><b>Heading</b> is the direction of travel on screen: 0° is right, 90° is up.</li>
+          <li>The shaded band in the speed chart shows how much the speed varies along the edge. It is not an error bar.</li>
+        </ul>
+        <h3>Closed shapes</h3>
+        <p>For islands and pits the motion is split into the <b>outline speed</b> (the whole outline advancing or retreating: positive when an island grows or a pit fills in) and <b>drift</b> (the shape sliding as a whole).</p>
+        <h3>Limits</h3>
+        <p>If an edge moves more than about half the distance to its neighbour between two frames, the software cannot tell which is which. Record faster or lower the search distance.</p>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="modal" id="open" hidden role="dialog" aria-modal="true" aria-labelledby="open-title">
+  <div class="modal-card narrow">
+    <div class="modal-head"><h2 id="open-title">Open a movie</h2><button type="button" class="btn ghost small" id="open-close">Close</button></div>
+    <div class="field stack">
+      <label for="open-path">Folder or file on the computer where EdgeTrack is running</label>
+      <div class="row tight"><input type="text" id="open-path" spellcheck="false"><button type="button" class="btn" id="open-go">Go</button></div>
+    </div>
+    <div class="browser" id="open-list"></div>
+    <div class="row between">
+      <button type="button" class="btn ghost" id="open-upload">Upload a file from the computer I am sitting at</button><input type="file" id="open-file" hidden>
+      <span class="note" id="open-note" role="status"></span>
+    </div>
+  </div>
+</div>
+
+<div class="modal" id="copy-fallback" hidden role="dialog" aria-modal="true" aria-labelledby="copy-title">
+  <div class="modal-card narrow">
+    <div class="modal-head"><h2 id="copy-title">Copy the table</h2><button type="button" class="btn ghost small" id="copy-close">Close</button></div>
+    <p class="hint">Select everything in the box (Ctrl+A), copy it (Ctrl+C), then paste it into a spreadsheet.</p>
+    <textarea id="copy-text" rows="12" readonly spellcheck="false" aria-label="Table as text"></textarea>
+  </div>
+</div>
+
+<script id="edgetrack-data" type="application/json">__EDGETRACK_DATA__</script>
+<script id="edgetrack-app" type="application/json">__EDGETRACK_APP__</script>
+<script>/*__SCRIPT__*/</script>
+</body>
+</html>
