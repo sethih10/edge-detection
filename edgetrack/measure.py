@@ -41,10 +41,23 @@ def _length(p, closed):
     return d
 
 
-def measure(tracking):
-    """One row per (edge, frame). Lengths in px, speeds in px/frame."""
+def _numbers(tracking):
+    """Frame number of every entry of ``tracking.edges``."""
+    fr = getattr(tracking, "frames", None)
+    return np.arange(len(tracking.edges)) if fr is None else np.asarray(np.round(fr), np.int64)
+
+
+def measure(tracking, progress=None):
+    """One row per (edge, frame). Lengths in px, speeds in px/frame.
+
+    ``frame`` is the frame number of the movie (``tracking.frames``).
+    ``progress(done, total)`` is called once per frame.
+    """
     rows = []
+    fr = _numbers(tracking)
     for t, fe in enumerate(tracking.edges):
+        if progress:
+            progress(t + 1, len(tracking.edges))
         st = tracking.seg_track[t]
         vn = tracking.vn[t]
         for tid in np.unique(st[st > 0]):
@@ -84,7 +97,7 @@ def measure(tracking):
             rows.append(
                 dict(
                     edge=int(tid),
-                    frame=t,
+                    frame=int(fr[t]),
                     kind=kind,
                     n_points=len(sel),
                     n_pieces=len(segs),
@@ -125,9 +138,14 @@ def measure(tracking):
 def _displacement(df):
     """Distance each edge has advanced since it was first seen.
 
-    The speed is integrated over time (trapezoid rule over the frames with a
-    measurement), so the first frame is 0 and a gap of several frames counts
-    for its full duration.
+    The speed is integrated over the whole life (trapezoid rule over frame
+    numbers), so the first frame is 0 and a gap of several frames counts for
+    its full duration.  Frames without a speed are filled: inside the life
+    linearly between the speeds on either side, before the first and after the
+    last measured speed with that speed.  (A speed over a window of +-W frames
+    is not measured in the first and last W frames, but the edge moves then
+    too: integrating only the measured frames would leave out 2W frames of
+    motion.)
     """
     out = np.zeros(len(df))
     frame = df["frame"].to_numpy(np.float64)
@@ -135,19 +153,17 @@ def _displacement(df):
     for idx in df.groupby("edge").indices.values():
         f, v = frame[idx], speed[idx]
         ok = np.isfinite(v)
-        if ok.sum() < 2:
+        if not ok.any() or len(f) < 2:
             continue
-        steps = 0.5 * (v[ok][1:] + v[ok][:-1]) * np.diff(f[ok])
-        total = np.concatenate([[0.0], np.cumsum(steps)])
-        # frames without a measurement carry the last known value
-        last = np.maximum.accumulate(np.where(ok, np.cumsum(ok) - 1, -1))
-        out[idx] = np.where(last >= 0, total[np.maximum(last, 0)], 0.0)
+        v = np.interp(f, f[ok], v[ok])  # constant beyond the ends
+        out[idx] = np.concatenate([[0.0], np.cumsum(0.5 * (v[1:] + v[:-1]) * np.diff(f))])
     return out
 
 
 def summarise(tracking, per_frame):
     """One row per edge."""
     rows = []
+    fr = _numbers(tracking)
     groups = dict(tuple(per_frame.groupby("edge"))) if len(per_frame) else {}
     for tid, tr in sorted(tracking.tracks.items()):
         g = groups.get(tid)
@@ -158,8 +174,8 @@ def summarise(tracking, per_frame):
             dict(
                 edge=tid,
                 kind=kind,
-                first_frame=tr.first,
-                last_frame=tr.last,
+                first_frame=int(fr[tr.first]),
+                last_frame=int(fr[tr.last]),
                 frames_seen=len(g),
                 began=_START[tr.start] + (f" edge {tr.start_ref}" if tr.start_ref else ""),
                 ended=_END[tr.end] + (f" edge {tr.end_ref}" if tr.end_ref else ""),
@@ -176,12 +192,16 @@ def summarise(tracking, per_frame):
                 mean_width_px=float(g["width_px"].mean()),
             )
         )
-    return pd.DataFrame(rows)
+    return pd.DataFrame(rows, columns=[
+        "edge", "kind", "first_frame", "last_frame", "frames_seen", "began", "ended", "mean_speed_px_per_frame",
+        "mean_abs_speed", "max_abs_speed", "net_displacement_px", "mean_uniform_speed", "mean_drift_speed",
+        "mean_length_px", "mean_contrast", "mean_width_px"])
 
 
 def points_table(tracking):
     """One row per edge point per frame (can be large)."""
     parts = []
+    fr = _numbers(tracking)
     for t, fe in enumerate(tracking.edges):
         tid = tracking.seg_track[t][fe.seg] if fe.n_points else np.zeros(0, np.int64)
         keep = tid > 0
@@ -191,14 +211,14 @@ def points_table(tracking):
         parts.append(
             pd.DataFrame(
                 dict(
-                    frame=t,
+                    frame=int(fr[t]),
                     edge=tid[keep],
                     point=along[keep],
                     x_px=np.round(fe.xy[keep, 0], 3),
                     y_px=np.round(fe.xy[keep, 1], 3),
                     normal_x=np.round(fe.normal[keep, 0], 4),
                     normal_y=np.round(fe.normal[keep, 1], 4),
-                    speed_px_per_frame=np.round(tracking.vn[t][keep], 4),
+                    speed_px_per_frame=np.round(tracking.vn[t][keep], 5),
                     contrast=np.round(fe.contrast[keep], 4),
                 )
             )
@@ -230,11 +250,24 @@ def add_units(df, pixel_size=None, unit="nm", frame_interval=None, time_unit="s"
     if frame_interval:
         if "frame" in df:
             add(f"time_{time_unit}", df["frame"] * frame_interval, after="frame")
+    for c in [c for c in df.columns if c.endswith("_frame") and c not in ("first_frame", "last_frame")]:
+        base = c[: -len("_per_frame")] if c.endswith("_per_frame") else None
+        if base is None:  # a moment, for example half_time_frame
+            if frame_interval:
+                add(c[: -len("_frame")] + f"_{time_unit}", df[c] * frame_interval)
+        elif base.endswith("_px"):
+            if pixel_size and frame_interval:
+                add(f"{base[:-3]}_{unit}_per_{time_unit}", df[c] * (pixel_size / frame_interval))
+        elif base.endswith("_px2"):
+            if pixel_size and frame_interval:
+                add(f"{base[:-4]}_{unit}2_per_{time_unit}", df[c] * (pixel_size**2 / frame_interval))
+        elif frame_interval:
+            add(f"{base}_per_{time_unit}", df[c] / frame_interval)
     if pixel_size:
         for c in [c for c in df.columns if c.endswith("_px")]:
             add(c[:-3] + f"_{unit}", df[c] * pixel_size)
-        if "area_px2" in df:
-            add(f"area_{unit}2", df["area_px2"] * pixel_size**2)
+        for c in [c for c in df.columns if c.endswith("_px2")]:
+            add(c[:-4] + f"_{unit}2", df[c] * pixel_size**2)
     if pixel_size and frame_interval:
         k = pixel_size / frame_interval
         for c in [c for c in df.columns if c in _SPEED_COLUMNS]:

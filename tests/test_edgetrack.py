@@ -323,23 +323,25 @@ def test_save_writes_tables_units_and_viewer(tmp_path, demo):
     r = analyze(frames[:12], Params(pixel_size=0.5, unit="nm", frame_interval=0.1, time_unit="s"))
     files = r.save(tmp_path / "out", name="demo.tif")
     names = sorted(os.path.basename(f) for f in files)
-    assert names == ["edge_points.csv", "edges_per_frame.csv", "edges_summary.csv", "settings.json", "viewer.html"]
+    # version 2 file names (plan, section 4.5)
+    assert names == ["demo_edgetrack.html", "families.csv", "methods.txt", "points.csv", "settings.json",
+                     "steps.csv", "steps_per_frame.csv"]
     import pandas as pd
 
-    pf = pd.read_csv(tmp_path / "out" / "edges_per_frame.csv")
-    assert {"edge", "frame", "time_s", "speed_px_per_frame", "speed_nm_per_s", "length_nm", "area_nm2"} <= set(pf.columns)
+    pf = pd.read_csv(tmp_path / "out" / "steps_per_frame.csv")
+    assert {"step", "frame", "time_s", "speed_px_per_frame", "speed_nm_per_s", "length_nm", "area_nm2"} <= set(pf.columns)
     ok = pf["speed_px_per_frame"].notna()
     assert np.allclose(pf.loc[ok, "speed_nm_per_s"], pf.loc[ok, "speed_px_per_frame"] * 5.0, rtol=1e-3)
     assert np.allclose(pf["time_s"], pf["frame"] * 0.1)
-    pts = pd.read_csv(tmp_path / "out" / "edge_points.csv")
-    assert {"frame", "edge", "x_px", "y_px", "x_nm", "speed_nm_per_s"} <= set(pts.columns)
-    html = (tmp_path / "out" / "viewer.html").read_text()
+    pts = pd.read_csv(tmp_path / "out" / "points.csv")
+    assert {"frame", "step", "x_px", "y_px", "x_nm", "speed_nm_per_s"} <= set(pts.columns)
+    html = (tmp_path / "out" / "demo_edgetrack.html").read_text()
     assert html.startswith("<!DOCTYPE html>")
     assert "__EDGETRACK_DATA__" not in html and "/*__SCRIPT__*/" not in html and "/*__STYLE__*/" not in html
     data = html.split('<script id="edgetrack-data" type="application/json">')[1].split("</script>")[0]
-    payload = json.loads(data)
-    assert payload["meta"]["n_frames"] == 12 and len(payload["images"]) == 12
-    assert payload["meta"]["pixel_size"] == 0.5 and len(payload["tracks"]) == r.n_edges
+    payload = json.loads(data)  # format 2 (api.md, section 4)
+    assert len(payload["used_frames"]) == 12 and len(payload["images"]["data"]) == 12
+    assert payload["settings"]["pixel_size"] == 0.5 and len(payload["steps"]) == r.n_edges
     settings = json.loads((tmp_path / "out" / "settings.json").read_text())
     assert settings["settings"]["pixel_size"] == 0.5
 
@@ -423,7 +425,7 @@ def test_cli_run(tmp_path):
     tifffile.imwrite(tmp_path / "movie.tif", to_uint(frames, 16)[0])
     assert main(["run", str(tmp_path / "movie.tif"), "--pixel-size", "2", "--frame-interval", "0.5"]) == 0
     out = tmp_path / "movie_edgetrack"
-    assert (out / "viewer.html").exists() and (out / "edges_summary.csv").exists()
+    assert (out / "movie_edgetrack.html").exists() and (out / "steps.csv").exists()
     assert main(["run", str(tmp_path / "nope.tif")]) == 1
 
 
@@ -514,7 +516,7 @@ def test_numpy_numbers_as_settings_can_be_saved(tmp_path):
     written = r.save(tmp_path / "out", points=False)
     settings = json.loads((tmp_path / "out" / "settings.json").read_text())["settings"]
     assert settings["lag"] == 1 and settings["sigma"] == 1.5
-    assert any(w.endswith("viewer.html") for w in written)
+    assert any(w.endswith("_edgetrack.html") for w in written)
 
 
 def test_short_movies_fall_back_to_what_they_allow():
@@ -567,7 +569,7 @@ def test_movie_name_cannot_break_out_of_the_page(tmp_path):
     name = "x</script><!--<script>alert(1)"
     html = open(write_viewer(r, str(tmp_path / "v.html"), name=name)).read()
     block = html.split('<script id="edgetrack-data" type="application/json">')[1].split("</script>")[0]
-    assert "<" not in block and json.loads(block)["meta"]["name"] == name
+    assert "<" not in block and json.loads(block)["movie"]["name"] == name
 
 
 def test_cli_reports_unreadable_files_and_scales_the_interval(tmp_path, capsys):
@@ -585,7 +587,7 @@ def test_cli_reports_unreadable_files_and_scales_the_interval(tmp_path, capsys):
                  "--frame-interval", "0.5", "--no-points", "--no-viewer"]) == 0
     import pandas as pd
 
-    s = pd.read_csv(tmp_path / "m_edgetrack" / "edges_summary.csv")
+    s = pd.read_csv(tmp_path / "m_edgetrack" / "steps.csv")
     # 0.5 px per recorded frame, one frame every 0.5 s: 1 nm/s whichever frames are used
     assert abs(s["mean_speed_nm_per_s"].iloc[0] - 1.0) < 0.05
     capsys.readouterr()
@@ -612,7 +614,7 @@ def test_app_server_flow(tmp_path):
     scene = Scene(n_frames=8, objects=("island", "pit"))
     frames, _ = scene.render(noise=0.1, with_truth=False)
     tifffile.imwrite(tmp_path / "movie.tif", to_uint(frames, 16)[0])
-    session = Session(start_dir=str(tmp_path))
+    session = Session(start_dir=str(tmp_path), legacy=True)  # the flow of the page of version 1
     server = ThreadingHTTPServer(("127.0.0.1", 0), _handler(session, "tok"))
     threading.Thread(target=server.serve_forever, daemon=True).start()
     base = f"http://127.0.0.1:{server.server_address[1]}"
@@ -649,8 +651,8 @@ def test_app_server_flow(tmp_path):
         assert _call(base + "/api/analyze", "tok", json.dumps({"settings": {"sigma": 999}}).encode())[0] == 400
         body = json.dumps({"dir": str(tmp_path / "saved"), "units": {"px": 0.5, "lu": "nm", "dt": 2, "tu": "s"}}).encode()
         code, out = _call(base + "/api/save", "tok", body)
-        assert code == 200 and "viewer.html" in json.loads(out)["files"]
-        assert (tmp_path / "saved" / "edges_summary.csv").read_text().count("nm_per_s") >= 1
+        assert code == 200 and "movie_edgetrack.html" in json.loads(out)["files"]
+        assert (tmp_path / "saved" / "steps.csv").read_text().count("nm_per_s") >= 1
         # upload
         raw = (tmp_path / "movie.tif").read_bytes()
         assert _call(base + "/api/upload?name=up.tif", "tok", raw)[0] == 200
@@ -690,7 +692,10 @@ def _node():
 @pytest.mark.skipif(_node() is None, reason="Node.js is not available")
 def test_viewer_script_smoke(tmp_path, demo):
     _, _, _, r = demo
-    r.save(tmp_path / "out", points=False, name="demo.tif")
+    from edgetrack.viewer import write_viewer
+
+    os.makedirs(tmp_path / "out")
+    write_viewer(r, str(tmp_path / "out" / "viewer.html"), name="demo.tif", new=False)  # the page of version 1
     here = os.path.dirname(os.path.abspath(__file__))
     run = subprocess.run(
         [_node(), os.path.join(here, "viewer_smoke.js"), str(tmp_path / "out" / "viewer.html")],

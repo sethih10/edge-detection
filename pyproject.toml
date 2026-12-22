@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "edgetrack"
-version = "0.1.0"
+version = "2.0.0"
 description = "Find, follow and measure moving step edges in greyscale (AFM) movies"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -27,7 +27,7 @@ edgetrack = "edgetrack.cli:main"
 packages = ["edgetrack"]
 
 [tool.setuptools.package-data]
-edgetrack = ["viewer/*"]
+edgetrack = ["viewer/*", "ui/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

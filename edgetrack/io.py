@@ -62,8 +62,13 @@ def _read_image(path):
     return img
 
 
-def load_video(path):
-    """Load a movie as float32 (T, H, W). Returns ``(frames, info)``."""
+def load_video(path, progress=None):
+    """Load a movie as float32 (T, H, W). Returns ``(frames, info)``.
+
+    ``info``: ``source`` (file name), ``dtype`` (as stored), ``fps`` (playback
+    speed of a video file, if stored).  ``progress(done, total)`` is called while
+    a video file or a folder of images is read; an exception raised in it stops the reading.
+    """
     path = os.fspath(path)
     info = {"source": os.path.basename(path.rstrip("/"))}
     if os.path.isdir(path):
@@ -73,7 +78,14 @@ def load_video(path):
         )
         if not names:
             raise ValueError(f"No images found in folder: {path}")
-        frames = np.stack([_read_image(os.path.join(path, n)) for n in names])
+        frames = []
+        for k, n in enumerate(names):
+            frames.append(_read_image(os.path.join(path, n)))
+            if progress:
+                progress(k + 1, len(names))
+        if len({f.shape for f in frames}) > 1:
+            raise ValueError(f"The images in {os.path.basename(path)} do not all have the same size.")
+        frames = np.stack(frames)
     else:
         if not os.path.exists(path):
             raise FileNotFoundError(f"No such file: {path}")
@@ -91,7 +103,7 @@ def load_video(path):
                 key = "frames" if "frames" in z.files else z.files[0]
                 frames = z[key]
         else:
-            frames = _read_with_opencv(path, info)
+            frames = _read_with_opencv(path, info, progress)
     frames = _to_gray(np.asarray(frames))
     if frames.ndim == 2:
         frames = frames[None]
@@ -106,18 +118,19 @@ def load_video(path):
     return frames, info
 
 
-def _read_with_opencv(path, info):
+def _read_with_opencv(path, info, progress=None):
     import cv2
 
     cap = cv2.VideoCapture(path)
     if not cap.isOpened():
         raise ValueError(
-            f"Could not open {path}. Supported: TIFF stacks, .npy/.npz, "
-            "common video files, or a folder of images."
+            f"This file could not be read as a movie ({os.path.basename(path)}). "
+            "Use TIFF, AVI, MP4, MOV, MKV, GIF or NumPy files, or a folder of images."
         )
     fps = cap.get(cv2.CAP_PROP_FPS)
     if fps and fps > 0:
         info["fps"] = float(fps)
+    total = int(cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
     out = []
     while True:
         ok, fr = cap.read()
@@ -126,6 +139,8 @@ def _read_with_opencv(path, info):
         if fr.ndim == 3:
             fr = cv2.cvtColor(fr, cv2.COLOR_BGR2GRAY)
         out.append(fr)
+        if progress:
+            progress(len(out), max(total, len(out)))
     cap.release()
     if not out:
         raise ValueError(f"No frames could be decoded from {path}")

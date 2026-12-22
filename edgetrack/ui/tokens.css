@@ -1,0 +1,240 @@
+/* EdgeTrack 2 - tokens.css
+   Every design value of the interface, as custom properties.
+
+   Two themes of one layout:
+     "Darkroom"  (default)                  html, or html[data-theme="dark"]
+     "Bench"     (light)                    html[data-theme="light"]
+
+   Rules behind the values
+   - Chrome is strictly neutral: R = G = B for every surface, line and text
+     colour.  There is no accent.  Colour appears only where it encodes data
+     (overlay, legend, plots) and, sparingly, in an error or a warning.
+   - The image well and everything drawn on it (overlay lines, legend, scale
+     bar, tags) is the same in both themes: it is part of the measurement,
+     not of the chrome.
+   - Canvas code reads these with getComputedStyle(document.documentElement);
+     values that are numbers for drawing carry no unit where noted.          */
+
+:root {
+  /* ---------------------------------------------------------------- type */
+  --font-ui: "EdgeTrack Sans", "Source Sans 3", "Source Sans Pro", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "Source Code Pro", ui-monospace, "Cascadia Mono", Consolas, "DejaVu Sans Mono", monospace;
+
+  --fs-body: 13px;    --lh-body: 18px;     /* labels, values, cells, menus */
+  --fs-small: 12px;   --lh-small: 16px;    /* hints, units, status line, axis ticks */
+  --fs-head: 11px;    --lh-head: 16px;     /* section headers: uppercase, tracked */
+  --ls-head: 0.06em;
+  --fs-title: 15px;   --lh-title: 20px;    /* dialog titles and the one read-out of the inspector */
+  --fw-regular: 400;
+  --fw-strong: 600;
+
+  /* ------------------------------------------------------------- spacing */
+  --sp-1: 2px;
+  --sp-2: 4px;        /* inside a row */
+  --sp-3: 8px;        /* base step */
+  --sp-4: 12px;
+  --sp-5: 16px;       /* panel padding, between sections */
+  --sp-6: 24px;
+
+  /* --------------------------------------------------------------- sizes */
+  --h-topbar: 40px;
+  --h-status: 22px;
+  --h-timeline: 84px;
+  --h-dock: 252px;          /* default height of the results dock; the script overrides it while resizing */
+  --h-dockbar: 28px;        /* the dock's tab bar; the height of a collapsed dock */
+  --w-panel: 360px;
+  --w-dialog: 520px;
+
+  --row: 28px;              /* pitch of a setting row */
+  --row-table: 22px;        /* pitch of a table row */
+  --h-control: 22px;        /* field, segmented choice, select, switch row, small button */
+  --h-button: 24px;         /* stand-alone button */
+  --h-primary: 28px;        /* the one primary button of a stage */
+  --w-field: 76px;          /* number field with unit */
+  --w-state: 32px;          /* the "auto" / reset column of a setting row */
+  --gutter: 16px;           /* left gutter of the panel: holds the "changed" dot */
+  --pad-panel: 16px;
+
+  --radius: 2px;            /* controls, menus, dialogs; panels have none */
+  --focus-width: 2px;
+  --focus-gap: 2px;
+
+  /* ------------------------------------------- image well (both themes) */
+  --well: #474747;
+  --well-frame: #1C1C1C;                    /* 1 px frame around the image */
+  --well-chip: rgba(28, 28, 28, 0.86);      /* backing of anything laid over the well */
+  --well-text: #EDEDED;
+  --well-text-2: #B4B4B4;
+  --well-focus: #F2F2F2;
+
+  /* ------------------------------------------------- overlay (both themes)
+     POLAR: signed speed over a grey image.  Stop 1 = fastest retreat,
+     stop 5 = still, stop 9 = fastest advance.  Interpolate in CIELAB.     */
+  --polar-1: #4B3FD8;
+  --polar-2: #836ADE;
+  --polar-3: #AD95E3;
+  --polar-4: #D2C2E7;
+  --polar-5: #F4F1EA;
+  --polar-6: #F6D7B5;
+  --polar-7: #F3BD82;
+  --polar-8: #EBA34D;
+  --polar-9: #E08A00;
+
+  --overlay-casing: rgba(18, 18, 18, 0.85); /* under every overlay line */
+  --overlay-casing-extra: 0.8;              /* px wider than the line, on each side (number) */
+  --overlay-width: 1.8;                     /* px (number) */
+  --overlay-width-selected: 3.6;            /* px (number): twice the normal width */
+  --overlay-halo: #FFFFFF;                  /* 1 px outside the selected step */
+  --overlay-halo-width: 1;                  /* px (number) */
+  --overlay-unmeasured: #8C8C8C;            /* points without a speed: dashed 4 3 */
+  --overlay-good: #F4F1EA;                  /* "Colour edges by: Quality" */
+  --overlay-check: #F3BD82;
+  --overlay-poor: #8C8C8C;                  /* dashed */
+  --overlay-tool: #FFFFFF;                  /* the check line and the area box while drawn */
+
+  /* identity colours ("Each edge", direction families, bright / dark lines before a run) */
+  --cat-1: #56B4E9;
+  --cat-2: #CC79A7;
+  --cat-3: #009E73;
+  --cat-4: #D55E00;
+  --cat-5: #0072B2;
+  --cat-6: #E69F00;
+  --cat-7: #F0E442;
+}
+
+/* ===================================================================== */
+/* Darkroom                                                               */
+/* ===================================================================== */
+:root,
+html[data-theme="dark"] {
+  color-scheme: dark;
+
+  --surface-window: #252525;     /* top bar, timeline, dock bar, status line */
+  --surface-panel: #2E2E2E;      /* right panel, dock body */
+  --surface-control: #3A3A3A;    /* field, chosen segment */
+  --surface-hover: #474747;
+  --surface-pressed: #525252;
+  --surface-raised: #353535;     /* menu, tooltip, dialog */
+  --surface-inset: #292929;      /* track of a segmented choice, progress bed */
+
+  --row-hover: #353535;
+  --row-selected: #414141;
+
+  --line-region: #1A1A1A;        /* between regions */
+  --line: #434343;               /* rules inside a surface, table header */
+  --line-soft: #383838;          /* table row separators */
+  --line-control: #505050;       /* border of a control */
+  --line-control-hover: #6A6A6A;
+
+  --text-1: #E4E4E4;
+  --text-2: #ABABAB;
+  --text-3: #969696;             /* units, "auto", placeholders: 4.6 : 1 on the panel */
+  --text-disabled: #6E6E6E;
+
+  --primary: #DADADA;
+  --primary-hover: #EFEFEF;
+  --primary-pressed: #BDBDBD;
+  --primary-text: #1A1A1A;
+  --primary-disabled: #4A4A4A;
+  --primary-disabled-text: #8A8A8A;
+  --progress-fill: #5C5C5C;      /* the done part of a running bar, under text-1 */
+
+  --focus: #E4E4E4;
+  --mark: #E4E4E4;               /* "changed" dot, selection bar, slider knob */
+  --mark-recommended: #ABABAB;   /* the notch at the recommended value */
+  --track: #585858;              /* slider track, switch bed */
+  --veil: rgba(0, 0, 0, 0.45);   /* behind a dialog */
+  --shadow-raised: 0 8px 24px rgba(0, 0, 0, 0.5);
+
+  --signal-error: #E26D62;
+  --signal-warn: #D2A64A;
+
+  /* plots */
+  --plot-bg: #292929;
+  --plot-frame: #8C8C8C;         /* frame and ticks */
+  --plot-text: #ABABAB;          /* tick labels and axis titles */
+  --plot-ink: #E4E4E4;           /* fitted line, bars, the one series */
+  --plot-ink-2: #8F8F8F;         /* single readings behind a fit */
+  --plot-grid: #3A3A3A;
+  --plot-zero: #8C8C8C;          /* dashed zero line and limits */
+  --plot-band: rgba(228, 228, 228, 0.18);
+  --plot-cat-1: #56B4E9;
+  --plot-cat-2: #CC79A7;
+  --plot-cat-3: #2BB48C;
+  --plot-cat-4: #E8743B;
+
+  /* glyphs drawn as pictures (the typeface has no anticlockwise arrow) */
+  --icon-reset: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14' fill='none' stroke='%23ABABAB' stroke-width='1.3'%3E%3Cpath d='M2.4 2.3v3.5h3.5'/%3E%3Cpath d='M2.7 8.9a4.6 4.6 0 1 0 1.1-4.7L2.4 5.8'/%3E%3C/svg%3E");
+  --icon-reset-strong: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14' fill='none' stroke='%23E4E4E4' stroke-width='1.3'%3E%3Cpath d='M2.4 2.3v3.5h3.5'/%3E%3Cpath d='M2.7 8.9a4.6 4.6 0 1 0 1.1-4.7L2.4 5.8'/%3E%3C/svg%3E");
+  --icon-caret: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 5'%3E%3Cpath d='M0 0h8L4 5z' fill='%23ABABAB'/%3E%3C/svg%3E");
+  --icon-check: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10' fill='none' stroke='%23E4E4E4' stroke-width='1.5'%3E%3Cpath d='M1.5 5.2l2.4 2.5L8.6 2.4'/%3E%3C/svg%3E");
+  --icon-check-inverse: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10' fill='none' stroke='%231A1A1A' stroke-width='1.6'%3E%3Cpath d='M1.5 5.2l2.4 2.5L8.6 2.4'/%3E%3C/svg%3E");
+  --hatch: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='6' height='6' viewBox='0 0 6 6'%3E%3Cpath d='M-1 1l2-2M0 6l6-6M5 7l2-2' stroke='%234A4A4A' stroke-width='1'/%3E%3C/svg%3E");
+}
+
+/* ===================================================================== */
+/* Bench                                                                  */
+/* ===================================================================== */
+html[data-theme="light"] {
+  color-scheme: light;
+
+  --surface-window: #D6D6D6;
+  --surface-panel: #E6E6E6;
+  --surface-control: #F7F7F7;
+  --surface-hover: #FFFFFF;
+  --surface-pressed: #CFCFCF;
+  --surface-raised: #F2F2F2;
+  --surface-inset: #D2D2D2;
+
+  --row-hover: #EEEEEE;
+  --row-selected: #FAFAFA;
+
+  --line-region: #A6A6A6;
+  --line: #BDBDBD;
+  --line-soft: #D4D4D4;
+  --line-control: #A8A8A8;
+  --line-control-hover: #7A7A7A;
+
+  --text-1: #1B1B1B;
+  --text-2: #4F4F4F;
+  --text-3: #636363;
+  --text-disabled: #9A9A9A;
+
+  --primary: #2B2B2B;
+  --primary-hover: #141414;
+  --primary-pressed: #454545;
+  --primary-text: #F2F2F2;
+  --primary-disabled: #BDBDBD;
+  --primary-disabled-text: #7C7C7C;
+  --progress-fill: #C2C2C2;
+
+  --focus: #1B1B1B;
+  --mark: #1B1B1B;
+  --mark-recommended: #4F4F4F;
+  --track: #A6A6A6;
+  --veil: rgba(40, 40, 40, 0.35);
+  --shadow-raised: 0 8px 24px rgba(0, 0, 0, 0.22);
+
+  --signal-error: #B3261E;
+  --signal-warn: #8A6100;
+
+  --plot-bg: #FAFAFA;
+  --plot-frame: #3C3C3C;
+  --plot-text: #4F4F4F;
+  --plot-ink: #1B1B1B;
+  --plot-ink-2: #8A8A8A;
+  --plot-grid: #E2E2E2;
+  --plot-zero: #6B6B6B;
+  --plot-band: rgba(27, 27, 27, 0.14);
+  --plot-cat-1: #0072B2;
+  --plot-cat-2: #A8477F;
+  --plot-cat-3: #00785A;
+  --plot-cat-4: #B34E00;
+
+  --icon-reset: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14' fill='none' stroke='%234F4F4F' stroke-width='1.3'%3E%3Cpath d='M2.4 2.3v3.5h3.5'/%3E%3Cpath d='M2.7 8.9a4.6 4.6 0 1 0 1.1-4.7L2.4 5.8'/%3E%3C/svg%3E");
+  --icon-reset-strong: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14' fill='none' stroke='%231B1B1B' stroke-width='1.3'%3E%3Cpath d='M2.4 2.3v3.5h3.5'/%3E%3Cpath d='M2.7 8.9a4.6 4.6 0 1 0 1.1-4.7L2.4 5.8'/%3E%3C/svg%3E");
+  --icon-caret: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 5'%3E%3Cpath d='M0 0h8L4 5z' fill='%234F4F4F'/%3E%3C/svg%3E");
+  --icon-check: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10' fill='none' stroke='%231B1B1B' stroke-width='1.5'%3E%3Cpath d='M1.5 5.2l2.4 2.5L8.6 2.4'/%3E%3C/svg%3E");
+  --icon-check-inverse: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10' fill='none' stroke='%23F2F2F2' stroke-width='1.6'%3E%3Cpath d='M1.5 5.2l2.4 2.5L8.6 2.4'/%3E%3C/svg%3E");
+  --hatch: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='6' height='6' viewBox='0 0 6 6'%3E%3Cpath d='M-1 1l2-2M0 6l6-6M5 7l2-2' stroke='%23B4B4B4' stroke-width='1'/%3E%3C/svg%3E");
+}

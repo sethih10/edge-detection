@@ -26,7 +26,7 @@ from dataclasses import dataclass, field
 import numpy as np
 from scipy.special import erfc
 
-__all__ = ["Scene", "make_demo"]
+__all__ = ["Scene", "make_demo", "SlowScene", "render_lines", "make_slow_lines"]
 
 
 def _soft_step(phi, sigma):
@@ -209,3 +209,150 @@ def make_demo(seed=0, n_frames=150, **render_kwargs):
     scene = Scene(n_frames=n_frames)
     frames, truth = scene.render(seed=seed, **render_kwargs)
     return scene, frames, truth
+
+
+# ====================================================================== #
+# deflection-type movies (steps are thin lines) and slow steps
+# ====================================================================== #
+@dataclass
+class SlowScene:
+    """Two trains of nearly straight steps that creep, with known speeds.
+
+    The surface climbs from the left over one train to a ridge and goes down
+    over the other, so in a deflection image the first train is bright and
+    the second dark.  Every step moves at its own constant normal speed
+    (px/frame; positive = advancing downhill, negative = retreating).  Has the
+    ``clean`` and ``truth`` methods of :class:`Scene`, so it renders either as
+    a height image or through :func:`render_lines`.
+    """
+
+    width: int = 260
+    height: int = 200
+    n_frames: int = 120
+    tip_sigma: float = 1.0
+    speeds_up: tuple = (0.005, -0.012, 0.020, -0.035, 0.050)  # bright train, left to right
+    speeds_down: tuple = (-0.008, 0.015, -0.025, 0.040)  # dark train, left to right
+    heading_up: float = 150.0  # direction of the downhill normal, degrees counter-clockwise from right
+    heading_down: float = 350.0
+    spacing: float = 16.0  # px between neighbouring steps
+    wave: float = 1.0  # px, amplitude of the waviness along a step
+    wavelength: float = 130.0  # px
+
+    def steps(self):
+        """List of dicts: ``speed`` (px/frame), ``heading`` (deg), ``polarity``
+        (+1 bright, -1 dark when scanned with scan_sign +1), ``offset`` (px
+        along the normal from the image centre at frame 0), ``normal`` (x, y)."""
+        out = []
+        for speeds, head, pol, first in (
+            (self.speeds_up, self.heading_up, +1, 28.0 + self.spacing * (len(self.speeds_up) - 1)),
+            (self.speeds_down, self.heading_down, -1, 38.0),
+        ):
+            a = np.deg2rad(head)
+            n = (float(np.cos(a)), float(-np.sin(a)))
+            for i, v in enumerate(speeds):
+                off = first - i * self.spacing if pol > 0 else first + i * self.spacing
+                out.append(dict(speed=float(v), heading=float(head) % 360.0, polarity=pol, offset=off, normal=n))
+        return out
+
+    def distance(self, step, x, y, t):
+        """Distance (px) of points from step number ``step`` (index in
+        :meth:`steps`) at frame ``t``, along its normal, positive downhill."""
+        s = self.steps()[step] if isinstance(step, (int, np.integer)) else step
+        nx, ny = s["normal"]
+        dx, dy = x - 0.5 * self.width, y - 0.5 * self.height
+        along = -ny * dx + nx * dy
+        wav = self.wave * np.sin(2 * np.pi * along / self.wavelength + 0.07 * s["offset"])
+        return nx * dx + ny * dy - s["offset"] - wav - s["speed"] * t
+
+    def clean(self, t, X=None, Y=None):
+        """Noise-free, tip-blurred height (in steps) at time ``t`` (frames)."""
+        if X is None or Y is None:
+            Y, X = np.mgrid[0 : self.height, 0 : self.width].astype(np.float64)
+        h = np.zeros(np.broadcast(X, Y, np.asarray(t)).shape)
+        for s in self.steps():
+            h = h + _soft_step(self.distance(s, X, Y, t), self.tip_sigma)
+        return h
+
+    row_times = Scene.row_times
+    truth = Scene.truth
+    render = Scene.render
+
+
+def render_lines(scene, grey=110.0, peak=70.0, noise=3.0, scan_sign=+1, band=None, particles=0,
+                 parity=(0.0, 0.0), quality=None, seed=0, with_truth=False):
+    """Render a scene as a deflection-type movie: every step a thin line.
+
+    ``scene``: a :class:`Scene` or :class:`SlowScene`.  The picture is the
+    slope of the surface along x (what a deflection signal shows), so a step
+    up towards +x is a bright line and a step down a dark one; a step that
+    runs along x is hardly visible, as in a real image.
+
+    ``grey``: level of the terraces; ``peak``: height of the line of a step
+    running along y (grey levels); ``noise``: white noise (grey levels, s.d.);
+    ``scan_sign``: -1 inverts the signal.
+    ``band``: ``(x, width, heading)`` adds a static step bunch: a bright (or,
+    if its downhill side faces right, dark) band of that width (px) through
+    the point (x, middle row), ``heading`` = its downhill direction in degrees
+    counter-clockwise from right.
+    ``particles``: number of small static dots (bright half and dark half side
+    by side).  ``parity``: (dx, dy) in px by which odd frames are shifted
+    against even ones.  ``quality``: 1-100 passes every frame through JPEG
+    compression of that quality (None = no compression).
+
+    Returns ``(frames, info)``: float32 (T, H, W) clipped to 0-255, and a dict
+    with ``truth`` (T, H, W; true normal velocity in px/frame on the lines, NaN
+    elsewhere, None unless ``with_truth``; given in the registration of the
+    even frames), ``particles`` (n, 2) positions and ``band`` (the argument).
+    """
+    rng = np.random.default_rng(seed)
+    T, H, W = scene.n_frames, scene.height, scene.width
+    Y, X = np.mgrid[0:H, 0:W].astype(np.float64)
+    gain = peak * np.sqrt(2.0 * np.pi) * scene.tip_sigma  # slope of a unit step along its normal -> peak
+    spots = np.column_stack([rng.uniform(12, W - 12, particles), rng.uniform(12, H - 12, particles)])
+    size = rng.uniform(0.6, 1.3, particles)
+    frames = np.empty((T, H, W), np.float32)
+    truth = np.empty((T, H, W), np.float32) if with_truth else None
+    e = 0.05
+    for i in range(T):
+        ox, oy = parity if i % 2 else (0.0, 0.0)
+        x, y = X - ox, Y - oy
+        sig = gain * (scene.clean(i, x + e, y) - scene.clean(i, x - e, y)) / (2 * e)
+        if band is not None:
+            bx, bw, head = band
+            a = np.deg2rad(head)
+            d = (x - bx) * np.cos(a) - (y - 0.5 * (H - 1)) * np.sin(a)
+            inside = _soft_step(np.abs(d) - 0.5 * bw, scene.tip_sigma)
+            sig = np.where(inside > 0.02, 0.0, sig) - np.sign(np.cos(a)) * 1.3 * peak * inside
+        for (px, py), q in zip(spots, size):
+            x0, x1, y0, y1 = int(px) - 10, int(px) + 11, int(py) - 8, int(py) + 9
+            sl = (slice(max(y0, 0), y1), slice(max(x0, 0), x1))
+            gx, gy = x[sl] - px, y[sl] - py
+            sig[sl] += 1.2 * q * peak * (np.exp(-((gx + 1.8) ** 2 + gy**2) / 2.4)
+                                         - np.exp(-((gx - 1.8) ** 2 + gy**2) / 2.4))
+        img = grey + (1.0 if scan_sign >= 0 else -1.0) * sig
+        if noise:
+            img = img + rng.normal(0.0, noise, (H, W))
+        img = np.clip(img, 0, 255)
+        if quality is not None:
+            import cv2
+
+            ok, buf = cv2.imencode(".jpg", (img + 0.5).astype(np.uint8), [cv2.IMWRITE_JPEG_QUALITY, int(quality)])
+            img = cv2.imdecode(buf, cv2.IMREAD_GRAYSCALE)
+        frames[i] = img
+        if with_truth:
+            truth[i] = scene.truth(i)
+    return frames, dict(truth=truth, particles=spots, band=band)
+
+
+def make_slow_lines(seed=0, n_frames=120, scene=None, **render_kwargs):
+    """A deflection-type movie of slow steps (0.005 to 0.05 px/frame).
+
+    Rendered with compression, particles and an even/odd offset unless told
+    otherwise.  Returns ``(scene, frames, info)``; the true speeds are in
+    ``scene.steps()``.
+    """
+    scene = scene or SlowScene(n_frames=n_frames)
+    kw = dict(noise=4.0, quality=70, particles=12, parity=(0.12, -0.16))
+    kw.update(render_kwargs)
+    frames, info = render_lines(scene, seed=seed, **kw)
+    return scene, frames, info

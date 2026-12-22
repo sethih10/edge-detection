@@ -5,3 +5,4 @@ __pycache__/
 *.avi
 *.tif
 *.tiff
+tests/ui_fixtures/*.gz
