@@ -31,7 +31,12 @@ No movie at hand? Run `edgetrack demo`, which makes a test movie.
 - Click **Measure the whole movie**.
 - Click a step, on the image or in the table, to see its speed, error and position over time.
 - **Good** speeds can be used. For **Check**, look at the position plot first.
+- **Below limit** means the step is too slow to tell from standing still.
 - **Check line**: draw a line across the steps to verify the speeds by eye.
 - **Save** writes the tables (CSV), the settings and a page you can share.
+
+Black-and-white movies show coverage, front speed and number of domains instead:
+
+![Black-and-white movie](docs/coverage.png)
 
 Details: [docs/guide.md](docs/guide.md)
